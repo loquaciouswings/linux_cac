@@ -61,6 +61,7 @@ main ()
         mkdir -p "$DWNLD_DIR/$CERT_FILENAME"
         unzip -o "$DWNLD_DIR/$BUNDLE_FILENAME" -d "$DWNLD_DIR/$CERT_FILENAME"
     fi
+    chmod -R a+rX "$DWNLD_DIR"
 
     # Import certificates into cert9.db databases for browsers
     for db in "${databases[@]}"
@@ -279,7 +280,7 @@ import_certs ()
         for cert in "$DWNLD_DIR/$CERT_FILENAME/"*."$CERT_EXTENSION"
         do
             echo "Importing $cert"
-            certutil -d sql:"$db_root" -A -t TC -n "$(basename "$cert")" -i "$cert"
+            sudo -H -u "$SUDO_USER" certutil -d sql:"$db_root" -A -t TC -n "$(basename "$cert")" -i "$cert"
         done
     fi
 
