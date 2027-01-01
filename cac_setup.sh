@@ -31,7 +31,7 @@ main ()
     root_check
     user_check
     browser_check
-    mapfile -t databases < <(find "$ORIG_HOME" -name "$DB_FILENAME" 2>/dev/null | grep "firefox\|pki" | grep -v "Trash\|/snap/.*pki/nssdb")
+    mapfile -t databases < <(find_databases)
     # Check if databases were found properly
     if [ "${#databases[@]}" -eq 0 ]
     then
@@ -41,27 +41,8 @@ main ()
         exit "$E_DATABASE"
     fi
 
-    # Install middleware and necessary utilities
-    print_info "Installing middleware and essential utilities..."
-    apt update
-    apt install -y libpcsclite1 pcscd libccid libpcsc-perl pcsc-tools libnss3-tools unzip wget opensc
-    print_info "Done"
-
-    DWNLD_DIR="$(mktemp -d /tmp/linux_cac.XXXXXXXXXX)"
-    trap 'rm -rf "${DWNLD_DIR:?}"' EXIT
-
-    # Pull all necessary files
-    print_info "Downloading DoD certificates..."
-    wget -nv -O "$DWNLD_DIR/$BUNDLE_FILENAME" "$CERT_URL"
-    print_info "Done."
-
-    # Unzip cert bundle
-    if [ -e "$DWNLD_DIR/$BUNDLE_FILENAME" ]
-    then
-        mkdir -p "$DWNLD_DIR/$CERT_FILENAME"
-        unzip -o "$DWNLD_DIR/$BUNDLE_FILENAME" -d "$DWNLD_DIR/$CERT_FILENAME"
-    fi
-    chmod -R a+rX "$DWNLD_DIR"
+    install_packages
+    download_certs
 
     # Import certificates into cert9.db databases for browsers
     for db in "${databases[@]}"
@@ -72,20 +53,7 @@ main ()
         fi
     done
 
-    print_info "Enabling pcscd service to start on boot..."
-    systemctl enable pcscd.socket
-    print_info "Done"
-
-    # Connect snapped Firefox to the pcscd socket
-    if [ "$snap_ff" == true ]
-    then
-        print_info "Connecting snapped Firefox to the pcscd socket..."
-        if ! snap connect firefox:pcscd
-        then
-            print_err "Failed to connect. Try upgrading with 'apt upgrade' and 'snap refresh' first."
-            exit "$E_BROWSER"
-        fi
-    fi
+    enable_pcscd
 
     # Register the PKCS11 module in every detected NSS database (Firefox + Chrome)
     opensc_lib=$(find_opensc_pkcs11)
@@ -150,6 +118,21 @@ user_check ()
 } # user_check
 
 
+find_databases ()
+{
+    find "$ORIG_HOME" -name "$DB_FILENAME" 2>/dev/null | grep "firefox\|pki" | grep -v "Trash\|/snap/.*pki/nssdb"
+} # find_databases
+
+
+is_snap ()
+{
+    local cmd_path
+
+    cmd_path="$(command -v "$1")" || return 1
+    [[ "$cmd_path" == *snap* ]] || grep -Fq "exec /snap/bin/$1" "$cmd_path"
+} # is_snap
+
+
 # Run Firefox to ensure the profile directory has been created
 run_firefox ()
 {
@@ -201,7 +184,7 @@ check_for_firefox ()
             print_info "Done."
 
             ff_exists=true
-            db_location="$(find "$ORIG_HOME" -name "$DB_FILENAME" 2>/dev/null | grep "firefox" | grep -v "Trash")" || true
+            db_location="$(find_databases | grep "firefox")" || true
             if [ -n "$db_location" ]
             then
                 ff_profile_dir="$(dirname "$db_location")"
@@ -210,14 +193,10 @@ check_for_firefox ()
                 print_info "Found Firefox, but it has no certificate database yet."
             fi
 
-            if command -v firefox | grep snap >/dev/null
+            if is_snap firefox
             then
                 snap_ff=true
                 print_info "This version of Firefox was installed as a snap package"
-            elif command -v firefox | xargs grep -Fq "exec /snap/bin/firefox"
-            then
-                snap_ff=true
-                print_info "This version of Firefox was installed as a snap package with a launch script"
             else
                 print_info "This is not a snap-installed version of Firefox."
             fi
@@ -230,14 +209,14 @@ check_for_firefox ()
 # Attempt to find a version of Google Chrome installed on the user's system
 check_for_chrome ()
 {
-    local chrome_cmd chrome_path
+    local chrome_cmd
 
     # Check to see if Chrome exists
     for chrome_cmd in google-chrome chromium brave-browser brave
     do
-        chrome_path="$(command -v "$chrome_cmd")" || continue
+        command -v "$chrome_cmd" >/dev/null || continue
 
-        if [[ "$chrome_path" == *snap* ]]
+        if is_snap "$chrome_cmd"
         then
             print_info "Skipping ${chrome_cmd}, snap packages are not supported."
             continue
@@ -254,6 +233,36 @@ check_for_chrome ()
         print_info "Chrome not found."
     fi
 } # check_for_chrome
+
+
+install_packages ()
+{
+    # Install middleware and necessary utilities
+    print_info "Installing middleware and essential utilities..."
+    apt update
+    apt install -y libpcsclite1 pcscd libccid libpcsc-perl pcsc-tools libnss3-tools unzip wget opensc
+    print_info "Done"
+} # install_packages
+
+
+download_certs ()
+{
+    DWNLD_DIR="$(mktemp -d /tmp/linux_cac.XXXXXXXXXX)"
+    trap 'rm -rf "${DWNLD_DIR:?}"' EXIT
+
+    # Pull all necessary files
+    print_info "Downloading DoD certificates..."
+    wget -nv -O "$DWNLD_DIR/$BUNDLE_FILENAME" "$CERT_URL"
+    print_info "Done."
+
+    # Unzip cert bundle
+    if [ -e "$DWNLD_DIR/$BUNDLE_FILENAME" ]
+    then
+        mkdir -p "$DWNLD_DIR/$CERT_FILENAME"
+        unzip -o "$DWNLD_DIR/$BUNDLE_FILENAME" -d "$DWNLD_DIR/$CERT_FILENAME"
+    fi
+    chmod -R a+rX "$DWNLD_DIR"
+} # download_certs
 
 
 # Integrate all certificates into the databases for existing browsers
@@ -287,6 +296,25 @@ import_certs ()
     print_info "Done."
     echo
 } # import_certs
+
+
+enable_pcscd ()
+{
+    print_info "Enabling pcscd service to start on boot..."
+    systemctl enable pcscd.socket
+    print_info "Done"
+
+    # Connect snapped Firefox to the pcscd socket
+    if [ "$snap_ff" == true ]
+    then
+        print_info "Connecting snapped Firefox to the pcscd socket..."
+        if ! snap connect firefox:pcscd
+        then
+            print_err "Failed to connect. Try upgrading with 'apt upgrade' and 'snap refresh' first."
+            exit "$E_BROWSER"
+        fi
+    fi
+} # enable_pcscd
 
 
 # Locate opensc-pkcs11.so on the system
