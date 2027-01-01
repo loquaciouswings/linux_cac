@@ -29,7 +29,7 @@ dump_nssdb ()
 
 main ()
 {
-    local db_dir artifact
+    local db_dir
 
     echo "== pcscd.socket enabled: $(systemctl is-enabled pcscd.socket 2>&1)"
 
@@ -40,15 +40,7 @@ main ()
 
     # the script is expected to clean up after itself on every run
     echo "== artifacts"
-    for artifact in "$DWNLD_DIR/$BUNDLE_FILENAME" "$DWNLD_DIR/$CERT_FILENAME"
-    do
-        if [ -e "$artifact" ]
-        then
-            echo "${artifact}: present"
-        else
-            echo "${artifact}: absent"
-        fi
-    done
+    compgen -G "$ARTIFACT_GLOB" || echo "none"
 } # main
 
 

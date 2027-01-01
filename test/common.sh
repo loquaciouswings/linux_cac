@@ -9,9 +9,7 @@
 TARGET_USER="${TARGET_USER:-vagrant}"           # user cac_setup.sh provisions for
 TARGET_HOME="${TARGET_HOME:-/home/$TARGET_USER}"
 DB_FILENAME="cert9.db"                          # NSS database filename
-DWNLD_DIR="/tmp"                                # where cac_setup.sh stages artifacts
-BUNDLE_FILENAME="AllCerts.zip"
-CERT_FILENAME="AllCerts"
+ARTIFACT_GLOB="/tmp/linux_cac.*"                # where cac_setup.sh stages artifacts
 
 # per-run records written by run_cac_setup.sh; callers append the run suffix
 # ("" for the first run, "_2" for the rerun).

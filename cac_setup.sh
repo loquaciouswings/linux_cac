@@ -12,7 +12,7 @@ main ()
     E_BROWSER=87                        # Browser-related error (e.g. no browser installed)
     E_DATABASE=88                       # No database located
     E_NOPKCS11=89                       # opensc not found
-    DWNLD_DIR="/tmp"                    # Location to place artifacts
+    DWNLD_DIR=""                        # Location to place artifacts
 
     chrome_exists=false                 # Google Chrome is installed
     ff_exists=false                     # Firefox is installed
@@ -47,9 +47,8 @@ main ()
     apt install -y libpcsclite1 pcscd libccid libpcsc-perl pcsc-tools libnss3-tools unzip wget opensc
     print_info "Done"
 
-    # A previous run may have aborted before reaching its cleanup. Start from a
-    # clean slate so this run cannot trip over what that one left behind.
-    rm -rf "${DWNLD_DIR:?}"/{"$BUNDLE_FILENAME","$CERT_FILENAME"}
+    DWNLD_DIR="$(mktemp -d /tmp/linux_cac.XXXXXXXXXX)"
+    trap 'rm -rf "${DWNLD_DIR:?}"' EXIT
 
     # Pull all necessary files
     print_info "Downloading DoD certificates..."
@@ -103,15 +102,7 @@ main ()
         done
     fi
 
-
-    # Remove artifacts
-    print_info "Removing artifacts..."
-    if rm -rf "${DWNLD_DIR:?}"/{"$BUNDLE_FILENAME","$CERT_FILENAME"} 2>/dev/null
-    then
-        print_info "Done. A reboot may be required."
-    else
-        print_err "Failed to remove artifacts. Artifacts were stored in ${DWNLD_DIR}."
-    fi
+    print_info "Done. A reboot may be required."
 
     exit "$EXIT_SUCCESS"
 } # main
@@ -288,7 +279,7 @@ import_certs ()
         for cert in "$DWNLD_DIR/$CERT_FILENAME/"*."$CERT_EXTENSION"
         do
             echo "Importing $cert"
-            certutil -d sql:"$db_root" -A -t TC -n "$cert" -i "$cert"
+            certutil -d sql:"$db_root" -A -t TC -n "$(basename "$cert")" -i "$cert"
         done
     fi
 
